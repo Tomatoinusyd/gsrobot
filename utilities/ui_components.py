@@ -1,5 +1,7 @@
 # ui_common.py
 import os
+import platform
+import subprocess
 import threading
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.modalview import ModalView
@@ -10,6 +12,38 @@ from kivy.uix.spinner import Spinner
 from kivy.uix.button import Button
 from kivy.metrics import dp
 from kivy.app import App
+
+
+def choose_folder(initial_path=None, title="Select data folder"):
+    """Open the operating system's native directory chooser."""
+    initial_path = initial_path or os.path.join(os.path.expanduser("~"), "Desktop")
+    if platform.system() == "Darwin":
+        escaped_title = title.replace('"', '\\"')
+        escaped_path = os.path.abspath(initial_path).replace('"', '\\"')
+        script = (
+            f'POSIX path of (choose folder with prompt "{escaped_title}" '
+            f'default location POSIX file "{escaped_path}")'
+        )
+        result = subprocess.run(
+            ["osascript", "-e", script], capture_output=True, text=True
+        )
+        if result.returncode == 0:
+            return result.stdout.strip().rstrip("/")
+        return None
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        selected = filedialog.askdirectory(
+            title=title, initialdir=initial_path, mustexist=True
+        )
+        root.destroy()
+        return selected or None
+    except Exception:
+        return None
 
 
 # --- Loading Overlay ---

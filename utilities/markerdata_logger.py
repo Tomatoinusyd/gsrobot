@@ -45,15 +45,16 @@ class MarkerDataLogger:
         self.frames.append(positions.copy())
 
     def save_data(
-        self, save_npy: bool = True, save_csv: bool = False, folder: str = "."
-    ) -> None:
+        self, save_npy: bool = True, save_csv: bool = False, folder: str = ".",
+        filename: str = None,
+    ) -> dict[str, str]:
         """
         Save the accumulated marker data and clear the stored frames.
 
         Data is saved as a .npy file and/or .csv file with a filename
         marker_tracking_{date}.{ext} where date is formatted as YYYYMMDD_HHMMSS.
-        The data is saved as a NumPy array of shape (num_frames, num_markers, 3).
-        For CSV, the data is reshaped to (num_frames, num_markers*3).
+        The data is saved as a NumPy array of shape (num_frames, num_markers, 2).
+        For CSV, the data is reshaped to (num_frames, num_markers*2).
 
         Args:
             save_npy (bool, optional): If True, save data in .npy format.
@@ -62,17 +63,19 @@ class MarkerDataLogger:
         """
         if not self.frames:
             log_message("No marker data to store.")
-            return
+            return {}
 
         data = np.stack(self.frames, axis=0)
 
         # Create filename based on current date and time.
         date_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"marker_tracking_{date_str}"
+        filename = filename or f"marker_tracking_{date_str}"
+        saved_paths = {}
 
         if save_npy:
             numpy_filepath = os.path.join(folder, f"{filename}.npy")
             np.save(numpy_filepath, data)
+            saved_paths["marker_npy_path"] = os.path.abspath(numpy_filepath)
             log_message(f"Saved data as NumPy: {numpy_filepath}")
 
         if save_csv:
@@ -87,6 +90,8 @@ class MarkerDataLogger:
                 fmt="%.2f",
                 header=f"Marker tracking data: {data.shape[0]} frames, {self.num_markers} markers (flattened as x,y for each marker)",
             )
+            saved_paths["marker_csv_path"] = os.path.abspath(csv_filepath)
             log_message(f"Saved data as CSV: {csv_filepath}")
 
         self.frames = None
+        return saved_paths

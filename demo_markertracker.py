@@ -16,13 +16,14 @@ from kivy.graphics.texture import Texture
 
 from utilities.gelsightmini import GelSightMini
 from utilities.image_processing import add_fps_count_overlay, rescale
-from utilities.ui_components import ConnectingOverlay, FileChooserPopup, TopBar
+from utilities.ui_components import ConnectingOverlay, TopBar, choose_folder
 from utilities.markerdata_logger import MarkerDataLogger
 from utilities.logger import log_message
 from config import ConfigModel
 import cv2
 import numpy as np
 from utilities.marker_tracker import MarkerTracker
+from utilities.data_recorder import MetadataLogger, new_sample_id
 
 Config.set("input", "mouse", "mouse,multitouch_on_demand")
 
@@ -83,6 +84,12 @@ class MarkerTrackerViewWidget(BoxLayout):
         self.is_logging_data: bool = False
         self.data_logger: MarkerDataLogger = None
         self.data_folder_path: str = os.path.join(os.path.expanduser("~"), "Desktop")
+        self.metadata_logger = MetadataLogger(
+            self.data_folder_path, "demo_markertracker"
+        )
+        self.record_sample_id = None
+        self.record_start_frame = 0
+        self.last_marker_positions = None
         # Create UI elements:
         self.image_widget = Image()
         self.add_widget(self.image_widget)
@@ -240,6 +247,7 @@ class MarkerTrackerViewWidget(BoxLayout):
         # Select good points
         good_new = p1[st == 1]
         good_old = self.p0[st == 1]
+        self.last_marker_positions = good_new.copy()
 
         if len(good_new) < self.nct:
             # Detect new features in the current frame
@@ -284,22 +292,81 @@ class MarkerTrackerViewWidget(BoxLayout):
             self.main_app.cam_stream.camera.release()
 
     def take_screenshot(self, instance=None):
-        self.main_app.cam_stream.save_screenshot(filepath=self.data_folder_path)
+        sample_id = new_sample_id("marker_image")
+        image_path = self.main_app.cam_stream.save_screenshot(
+            filepath=self.data_folder_path, filename=f"{sample_id}.png"
+        )
+        marker_paths = {}
+        if self.last_marker_positions is not None:
+            snapshot_logger = MarkerDataLogger()
+            snapshot_logger.add_frame(self.last_marker_positions)
+            marker_paths = snapshot_logger.save_data(
+                save_csv=True,
+                save_npy=True,
+                folder=self.data_folder_path,
+                filename=f"{sample_id}_markers",
+            )
+        if image_path:
+            self.metadata_logger.log(
+                "marker_image",
+                sample_id=sample_id,
+                image_path=image_path,
+                camera_device=self._camera_device(),
+                width=self.main_app.cam_stream.target_width,
+                height=self.main_app.cam_stream.target_height,
+                fps=f"{self.main_app.cam_stream.fps:.3f}",
+                frame_count=1,
+                notes=f"marker_count={len(self.last_marker_positions) if self.last_marker_positions is not None else 0}",
+                **marker_paths,
+            )
 
     def register_data(self, instance=None):
         if not self.data_logger:
             return
 
         if not self.is_logging_data:
-
-            self.is_logging_data = True
-            self.register_data_btn.text = "Save Data"
+            self.record_sample_id = new_sample_id("marker_video")
+            video_path = self.main_app.cam_stream.start_recording(
+                filepath=self.data_folder_path,
+                filename=f"{self.record_sample_id}.mp4",
+            )
+            if video_path:
+                self.record_start_frame = self.main_app.cam_stream.frame_count
+                self.is_logging_data = True
+            self.register_data_btn.text = "Stop Recording"
         else:
-            self.data_logger.save_data(
-                save_csv=True, save_npy=True, folder=self.data_folder_path
+            video_path = self.main_app.cam_stream.stop_recording()
+            image_path = self.main_app.cam_stream.save_screenshot(
+                filepath=self.data_folder_path,
+                filename=f"{self.record_sample_id}_paired.png",
+            )
+            marker_paths = self.data_logger.save_data(
+                save_csv=True,
+                save_npy=True,
+                folder=self.data_folder_path,
+                filename=f"{self.record_sample_id}_markers",
+            )
+            self.metadata_logger.log(
+                "marker_video",
+                sample_id=self.record_sample_id,
+                image_path=image_path,
+                video_path=video_path,
+                camera_device=self._camera_device(),
+                width=self.main_app.cam_stream.target_width,
+                height=self.main_app.cam_stream.target_height,
+                fps=f"{self.main_app.cam_stream.fps:.3f}",
+                frame_count=max(
+                    0, self.main_app.cam_stream.frame_count - self.record_start_frame
+                ),
+                notes=f"marker_count={self.data_logger.num_markers or 0}; paired image is the final frame",
+                **marker_paths,
             )
             self.is_logging_data = False
             self.register_data_btn.text = "Start Recording"
+
+    def _camera_device(self):
+        camera = self.main_app.cam_stream.camera
+        return camera.device if camera else ""
 
     def on_key_down(self, window, key, *args):
         # Space key for screenshot
@@ -307,12 +374,16 @@ class MarkerTrackerViewWidget(BoxLayout):
             self.take_screenshot()
 
     def open_screenshot_folder_choice(self, instance):
-        popup = FileChooserPopup(self.select_screenshot_folder)
-        popup.open()
+        selected = choose_folder(
+            self.data_folder_path, "Select Marker Tracker data folder"
+        )
+        if selected:
+            self.select_screenshot_folder(selected)
 
     def select_screenshot_folder(self, path):
         if path:
             self.data_folder_path = path
+            self.metadata_logger.set_folder(path)
             self.data_folder_label.text = f"Target Folder: {self.data_folder_path}"
 
 

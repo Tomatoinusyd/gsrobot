@@ -202,7 +202,7 @@ class GelSightMini:
         self.recording = False
         self.frame_count = 0
 
-    def start_recording(self, filepath: str = None) -> None:
+    def start_recording(self, filepath: str = None, filename: str = None) -> Optional[str]:
         """
         Start recording the camera feed to a video file.
 
@@ -212,17 +212,17 @@ class GelSightMini:
         """
         if not self.camera:
             log_message("Please select a device first!")
-            return
+            return None
 
         if filepath is None or not os.path.isdir(filepath):
             filepath = self.create_folder()
 
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        filepath = os.path.join(filepath, f"recording_{timestamp}.mp4")
+        filepath = os.path.join(filepath, filename or f"recording_{timestamp}.mp4")
 
         if not filepath:
             log_message("Error: File path is empty!")
-            return
+            return None
 
         fps = self.fps if self.fps > 0 else 30
 
@@ -235,17 +235,20 @@ class GelSightMini:
         self.recording = True
         self.frame_count = 0
         log_message(f"Started recording to {filepath}")
+        return os.path.abspath(filepath)
 
-    def stop_recording(self) -> None:
+    def stop_recording(self) -> Optional[str]:
         """
         Stop recording the camera feed.
         """
         self.recording = False
+        saved_path = self.record_filepath
         if self.video_writer is not None:
             self.video_writer.release()
             self.video_writer = None
             log_message(f"Recording saved to {self.record_filepath}")
             self.record_filepath = None
+        return os.path.abspath(saved_path) if saved_path else None
 
     def update(self, dt: float) -> Optional[MatLike]:
         """
@@ -299,7 +302,7 @@ class GelSightMini:
         os.makedirs(folder_path, exist_ok=True)
         return folder_path
 
-    def save_screenshot(self, filepath: str = None) -> bool:
+    def save_screenshot(self, filepath: str = None, filename: str = None) -> Optional[str]:
         """
         Save a screenshot of the current frame.
 
@@ -309,24 +312,21 @@ class GelSightMini:
         Returns:
             bool: True if saving succeeded, False otherwise.
         """
-        saved = False
         if filepath is None:
-            return saved
+            return None
 
         if self.current_frame is not None:
             now = datetime.datetime.now()
-            filename = os.path.join(
-                filepath, f"screenshot_{now.strftime('%Y%m%d_%H%M%S')}.png"
-            )
+            filename = os.path.join(filepath, filename or f"screenshot_{now.strftime('%Y%m%d_%H%M%S')}.png")
 
             try:
                 cv2.imwrite(
                     filename,
                     cv2.cvtColor(self.current_frame, cv2.COLOR_RGB2BGR),
                 )
-                saved = True
                 log_message(f"Screenshot saved to {filename}")
+                return os.path.abspath(filename)
             except Exception as e:
                 log_message(f"Failed to save image: {e}")
 
-        return saved
+        return None

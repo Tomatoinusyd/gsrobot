@@ -16,9 +16,10 @@ from kivy.graphics.texture import Texture
 
 from utilities.gelsightmini import GelSightMini
 from utilities.image_processing import add_fps_count_overlay, rescale
-from utilities.ui_components import ConnectingOverlay, FileChooserPopup, TopBar
+from utilities.ui_components import ConnectingOverlay, TopBar, choose_folder
 from config import ConfigModel
 from utilities.logger import log_message
+from utilities.data_recorder import MetadataLogger, new_sample_id
 
 Config.set("input", "mouse", "mouse,multitouch_on_demand")
 
@@ -143,6 +144,9 @@ class LiveViewWidget(BoxLayout):
         self.add_widget(Widget(size_hint_y=None, height=dp(10)))
 
         self.screenshot_folder = os.path.join(os.path.expanduser("~"), "Desktop")
+        self.metadata_logger = MetadataLogger(self.screenshot_folder, "demo_liveview")
+        self.record_sample_id = None
+        self.record_start_frame = 0
         self.event = None
 
         # Bind key events for shortcuts
@@ -178,15 +182,57 @@ class LiveViewWidget(BoxLayout):
             self.main_app.cam_stream.camera.release()
 
     def take_screenshot(self, instance=None):
-        self.main_app.cam_stream.save_screenshot(filepath=self.screenshot_folder)
+        sample_id = new_sample_id("liveview_image")
+        image_path = self.main_app.cam_stream.save_screenshot(
+            filepath=self.screenshot_folder, filename=f"{sample_id}.png"
+        )
+        if image_path:
+            self.metadata_logger.log(
+                "image",
+                sample_id=sample_id,
+                image_path=image_path,
+                camera_device=self._camera_device(),
+                width=self.main_app.cam_stream.target_width,
+                height=self.main_app.cam_stream.target_height,
+                fps=f"{self.main_app.cam_stream.fps:.3f}",
+                frame_count=1,
+            )
 
     def recording(self, instance=None):
         if self.main_app.cam_stream.recording:
-            self.main_app.cam_stream.stop_recording()
+            video_path = self.main_app.cam_stream.stop_recording()
+            image_path = self.main_app.cam_stream.save_screenshot(
+                filepath=self.screenshot_folder,
+                filename=f"{self.record_sample_id}_paired.png",
+            )
+            self.metadata_logger.log(
+                "video",
+                sample_id=self.record_sample_id,
+                image_path=image_path,
+                video_path=video_path,
+                camera_device=self._camera_device(),
+                width=self.main_app.cam_stream.target_width,
+                height=self.main_app.cam_stream.target_height,
+                fps=f"{self.main_app.cam_stream.fps:.3f}",
+                frame_count=max(
+                    0, self.main_app.cam_stream.frame_count - self.record_start_frame
+                ),
+                notes="Paired image is the final frame of the video capture.",
+            )
             self.recording_btn.text = "Start Recording"
         else:
-            self.main_app.cam_stream.start_recording(filepath=self.screenshot_folder)
-            self.recording_btn.text = "Stop Recording"
+            self.record_sample_id = new_sample_id("liveview_video")
+            video_path = self.main_app.cam_stream.start_recording(
+                filepath=self.screenshot_folder,
+                filename=f"{self.record_sample_id}.mp4",
+            )
+            if video_path:
+                self.record_start_frame = self.main_app.cam_stream.frame_count
+                self.recording_btn.text = "Stop Recording"
+
+    def _camera_device(self):
+        camera = self.main_app.cam_stream.camera
+        return camera.device if camera else ""
 
     def on_key_down(self, window, key, *args):
         # Space key for screenshot
@@ -194,12 +240,14 @@ class LiveViewWidget(BoxLayout):
             self.take_screenshot()
 
     def open_screenshot_folder_choice(self, instance):
-        popup = FileChooserPopup(self.select_screenshot_folder)
-        popup.open()
+        selected = choose_folder(self.screenshot_folder, "Select LiveView data folder")
+        if selected:
+            self.select_screenshot_folder(selected)
 
     def select_screenshot_folder(self, path):
         if path:
             self.screenshot_folder = path
+            self.metadata_logger.set_folder(path)
             self.screenshot_folder_label.text = (
                 f"Target Folder: {self.screenshot_folder}"
             )

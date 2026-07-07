@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 import datetime
 from utilities.gelsightmini import GelSightMini
+from config import default_config
 
 FULLWIDTH = 3280
 FULLHEIGHT= 2464
@@ -23,7 +24,7 @@ def show_image():
         target_height=imgh,
         border_fraction=brd_frac)
 
-    deviceidx = cam.select_device()
+    cam.select_device(default_config.default_camera_index)
 
     start = datetime.datetime.now()
 
@@ -43,7 +44,7 @@ def show_image():
 
         img = cam.update(1.0)
 
-        if img.shape[0] > 0:
+        if img is not None and img.shape[0] > 0:
             counter = counter + 1
 
             if counter >= nframeavg and counter % nframeavg == 0:

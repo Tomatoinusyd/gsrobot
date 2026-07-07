@@ -21,6 +21,25 @@ On this page, you will find
 
 # Demo Scripts
 
+## Capture data format
+
+`demo_liveview.py`, `demo_markertracker.py`, and `demo_view3D.py` write a shared
+`metadata.csv` in the interactively selected data folder. Each row represents one
+capture event and contains the timestamp, sampling mode, paired image/video paths,
+camera information, image size, FPS, frame count, and paths to optional marker or
+depth data.
+
+- Live View: **Save Image** records an image row; a completed video recording also
+  saves its final frame as a paired image.
+- Marker Tracker: an image capture saves the marker positions as separate CSV/NPY
+  files. A completed recording saves video, final-frame image, and marker CSV/NPY.
+- 3D Viewer: choose the output folder at startup. Press `s` to save an image,
+  colorized depth PNG, and floating-point depth NPY. Press `r` to start/stop a video
+  capture and `q` to quit.
+
+The marker arrays have shape `(frames, markers, 2)` and store `(x, y)` pixel
+coordinates. Depth NPY files contain the estimated floating-point depth map.
+
 ## LiveView Demo
 
 1. Run `demo_liveview.py` in PyCharm. You should see a window app for live view session. On top bar you have device selection option. This is especially helpful if you have web cameras, or more than one GelSight Mini. Once a device is choosen, live feed should start.
